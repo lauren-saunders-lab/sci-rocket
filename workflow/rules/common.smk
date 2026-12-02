@@ -1,3 +1,4 @@
+import re
 import sys
 
 sys.path.append(f"{workflow.basedir}/scripts/demultiplexing")
@@ -19,6 +20,10 @@ samples_unique_haplotyping = preprocess.get_haplotyping_samples(samples_unique)
 wildcard_constraints:
     **preprocess.get_wildcard_constraints(samples_unique, ["sequencing_name", "experiment_name", "sample_name"]),
     **preprocess.get_wildcard_constraints(samples_unique_haplotyping, ["strain1", "strain2"]),
+    # Restrict species to the configured names so that paths like
+    # "{sample_name}_{species}_..." cannot be mis-split when one sample name
+    # is a prefix of another (e.g. "s1" and "s1_SP1" would yield species "SP1_medaka").
+    species="|".join(re.escape(s) for s in config["species"]),
 
 # Output path helper.
 dir_output = config["dir_output"].rstrip("/")
