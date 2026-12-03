@@ -247,9 +247,48 @@ class sciRecord:
             self.p7_status = "Correct"
         except KeyError:
             p7_sequence, self.p7_name = self.__find_closest_match(self.p7_sequence, p7_barcodes)
+            if self.p7_name == None:
+                # The i7 index read can contain uncalled bases (N) at specific cycles. Treat those
+                # as wildcards rather than mismatches, so e.g. TCCNNCTTAT still resolves to TCCGGCTTAT.
+                p7_sequence, self.p7_name = self.match_with_wildcard_n(self.p7_sequence, p7_barcodes)
             if self.p7_name != None:
                 self.p7_status = "Corrected"
                 self.p7_sequence = p7_sequence
+
+    @staticmethod
+    def match_with_wildcard_n(sequence, comparison, max_n=3):
+        """
+        Match a sequence containing uncalled bases (N) against a dictionary of barcodes.
+        N positions are treated as wildcards; every called base must match exactly.
+        Only returns a match if it is unique among the supplied barcodes.
+
+        Parameters:
+            sequence (str): Sequence to compare (may contain N).
+            comparison (dict): Dictionary of barcode sequence -> barcode name.
+            max_n (int): Maximum number of N positions allowed.
+
+        Returns:
+            str: Sequence of the matching barcode (or None).
+            str: Name of the matching barcode (or None).
+        """
+        if sequence is None:
+            return None, None
+        n_count = sequence.count("N")
+        if n_count == 0 or n_count > max_n:
+            return None, None
+
+        match = None
+        for barcode in comparison.keys():
+            if len(barcode) != len(sequence):
+                continue
+            if all(s == "N" or s == b for s, b in zip(sequence, barcode)):
+                if match is not None:
+                    return None, None
+                match = barcode
+
+        if match is None:
+            return None, None
+        return match, comparison[match]
 
     def set_p7_ignored(self, p7_sequence, p7_name):
         """
