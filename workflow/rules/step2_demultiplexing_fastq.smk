@@ -47,8 +47,9 @@ rule split_reads:
     resources:
         mem_mb=1024 * 10,
         # A 65GB-compressed R2 measured 1h44m; the profile's 2h default left no
-        # margin and timed out.
-        runtime=240,
+        # margin and timed out. Raised to 8h since multiple sequencing runs per
+        # experiment are streamed through this single job.
+        runtime=480,
     log:
         out("logs/step2_demultiplexing_reads/split_{experiment_name}_{read}.log"),
     benchmark:
