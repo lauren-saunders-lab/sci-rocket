@@ -130,6 +130,16 @@ properties:
           - true
         type: boolean
         default: false
+      ignore_p7_runs:
+        title: "Ignore p7 Index for Specific Sequencing Runs"
+        description: "Mapping of sequencing run folder name (last path component of path_bcl/path_fastq) to a p7 well. Reads from these runs (identified by the flowcell ID in the read name) are assigned that p7 well without matching the sequenced i7 index; reads from other runs are matched as usual. Use when one run in a multi-run experiment has an unreliable i7 read but only contains libraries from a single p7 well. The well must be configured in the sample sheet. Default: none."
+        examples:
+          - {}
+          - {"260916_VH01934_319_AAF5G3YHV": "B01"}
+        type: object
+        additionalProperties:
+          type: string
+        default: {}
       bases2fastq_exe:
         title: "bases2fastq Executable Path"
         description: "Path to a local bases2fastq executable. If empty, sci-rocket uses bases2fastq on PATH when available, otherwise downloads the latest release."

@@ -26,6 +26,7 @@ See [example sample-sheet](https://github.com/lauren-saunders-lab/sci-rocket/blo
 >   * p7 (1.5 rows): `G01:G12,H01:H06`
 >   * p7 (2 rows): `G01:G12,H01:H12`
 > * If the sequenced i7 index is unreliable (e.g. low-complexity/high-N reads) and only a single p7 well is used across the whole experiment, set `settings.ignore_p7: true` in the config to assign that well directly without matching it against the sequenced index. This requires every sample in the experiment to reference the same single p7 well.
+> * In experiments that combine several sequencing runs, `settings.ignore_p7_runs` maps individual run folder names to a fixed p7 well (e.g. `260916_VH01934_319_AAF5G3YHV: B01`). Reads from those runs, recognised by the flowcell ID in the read name, are assigned that well without i7 matching; reads from other runs are matched normally. Only use this for runs that contain libraries from that single p7 well.
 > * p7 matching treats uncalled bases (`N`) in the sequenced i7 index as wildcards: a read such as `TCCNNCTTAT` is assigned to `TCCGGCTTAT` if every called base matches and that is the only configured p7 well compatible with it (at most 3 `N`s). This recovers reads with partially uncalled i7 cycles without needing `ignore_p7`, and still distinguishes multiple p7 wells.
 > * The **rt** is used to denote the RT barcode belonging to a particular sample / cell. The indexes are translated to all relevant combinations within the sequencing-run. To specify one or multiple RT strips, use the following format:
 >   * One RT: `P01-A01`

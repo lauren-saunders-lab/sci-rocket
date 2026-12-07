@@ -2,6 +2,7 @@ __version__ = "1.0"
 
 # Import modules.
 import argparse
+import collections
 import gzip
 import logging
 import os
@@ -378,6 +379,76 @@ def retrieve_hashing_sheets(samples: pd.DataFrame):
     return hashing
 
 
+def parse_ignore_p7_runs(value: str) -> dict:
+    """
+    Parse a comma-separated list of RUN=WELL pairs into a dictionary.
+
+    Parameters:
+        value (str): e.g. "260916_VH01934_319_AAF5G3YHV=B01,260930_VH01934_326_AAF5KF3HV=B01".
+
+    Returns:
+        dict: Mapping of sequencing run folder name -> p7 well name.
+    """
+    runs = {}
+    for item in (value or "").split(","):
+        item = item.strip()
+        if not item:
+            continue
+        if "=" not in item:
+            raise ValueError("Invalid --ignore_p7_runs entry (expected RUN=WELL): {}".format(item))
+        run, well = (part.strip() for part in item.split("=", 1))
+        if not run or not well:
+            raise ValueError("Invalid --ignore_p7_runs entry (expected RUN=WELL): {}".format(item))
+        runs[run.rstrip("/").split("/")[-1]] = well
+    return runs
+
+
+def resolve_ignore_p7_runs(log, ignore_p7_runs: dict, p7_barcodes: dict, experiment_name: str) -> dict:
+    """
+    Resolve the per-run fixed p7 wells against the experiment's configured p7 wells.
+
+    The flowcell ID of a run is taken from the last underscore-separated field of its folder name
+    (e.g. 260916_VH01934_319_AAF5G3YHV -> AAF5G3YHV), which is also the 3rd field of each read name.
+
+    Returns:
+        dict: Mapping of flowcell ID -> (p7 sequence, p7 well name, run folder name).
+    """
+    if not ignore_p7_runs:
+        return {}
+
+    well_to_sequence = {name: sequence for sequence, name in p7_barcodes.items()}
+    resolved = {}
+    for run, well in ignore_p7_runs.items():
+        if well not in well_to_sequence:
+            log.error(
+                "settings.ignore_p7_runs assigns p7 well '%s' to run '%s', but that well is not configured for experiment '%s' (configured: %s).",
+                well, run, experiment_name, ", ".join(sorted(well_to_sequence)),
+            )
+            sys.exit(1)
+        flowcell = run.split("_")[-1]
+        resolved[flowcell] = (well_to_sequence[well], well, run)
+        log.info("settings.ignore_p7_runs: reads from run %s (flowcell %s) are assigned p7 well '%s' without i7 matching.", run, flowcell, well)
+    return resolved
+
+
+def lookup_forced_p7(read_name: str, runs_p7: dict, cache: dict):
+    """
+    Return the fixed (p7 sequence, p7 well, run) for a read if its run is listed in ignore_p7_runs, else None.
+    The flowcell is the 3rd colon-separated field of an Illumina read name (instrument:run:flowcell:...).
+    Run folders of some instruments prefix the flowcell with the flowcell side (A/B), so that form is accepted too.
+    """
+    fields = read_name.split(":", 3)
+    if len(fields) < 3:
+        return None
+    flowcell = fields[2]
+    if flowcell not in cache:
+        match = runs_p7.get(flowcell)
+        if match is None:
+            match = next((v for k, v in runs_p7.items() if len(k) == len(flowcell) + 1 and k[1:] == flowcell), None)
+        cache[flowcell] = match
+    return cache[flowcell]
+
+
 def sciseq_sample_demultiplexing(
     log: logging.Logger,
     experiment_name: str,
@@ -387,6 +458,7 @@ def sciseq_sample_demultiplexing(
     path_r2: str,
     path_out: str,
     ignore_p7: bool = False,
+    ignore_p7_runs: dict = None,
 ):
     """
     Performs demultiplexing of the raw fastq files based on the PCR indexes (p5, p7) and RT barcode to produce sample-specific R1 and R2 files.
@@ -410,6 +482,9 @@ def sciseq_sample_demultiplexing(
         ignore_p7 (bool): If True, skip matching the sequenced i7 index and assign the single
             p7 well configured for this experiment directly. Requires exactly one p7 well to be
             configured across all samples in the experiment.
+        ignore_p7_runs (dict): Optional mapping of sequencing run folder name -> p7 well name. Reads whose
+            flowcell (3rd field of the read name) belongs to one of these runs are assigned that p7 well
+            without matching the sequenced i7 index. Reads from other runs are matched as usual.
     Returns:
         None
     """
@@ -440,6 +515,11 @@ def sciseq_sample_demultiplexing(
         fixed_p7_sequence, fixed_p7_name = next(iter(dict_barcodes["p7"].items()))
         log.info("settings.ignore_p7 is enabled: assigning all reads to p7 well '%s' (%s) without matching the sequenced i7 index.", fixed_p7_name, fixed_p7_sequence)
 
+    # If ignoring p7 for specific sequencing runs, resolve each run's flowcell and fixed p7 well up front.
+    runs_p7 = resolve_ignore_p7_runs(log, ignore_p7_runs, dict_barcodes["p7"], experiment_name)
+    flowcell_p7_cache = {}
+    n_forced_p7 = collections.Counter()
+
     # Generate the sample dictionary.
     dict_samples = generate_sample_dict(samples_exp, barcodes)
 
@@ -467,7 +547,12 @@ def sciseq_sample_demultiplexing(
         if ignore_p7:
             x.set_p7_ignored(fixed_p7_sequence, fixed_p7_name)
         else:
-            x.determine_p7(dict_barcodes["p7"])
+            forced = lookup_forced_p7(x.read1.name, runs_p7, flowcell_p7_cache) if runs_p7 else None
+            if forced is not None:
+                x.set_p7_ignored(forced[0], forced[1])
+                n_forced_p7[forced[2]] += 1
+            else:
+                x.determine_p7(dict_barcodes["p7"])
         x.determine_ligation(dict_barcodes["ligation"])
         x.determine_rt(dict_barcodes["rt"])
         x.determine_umi()
@@ -560,6 +645,8 @@ def sciseq_sample_demultiplexing(
         log.info("Done: %d read-pairs processed (%d discarded, %d hashing reads)", qc["n_pairs"], qc["n_pairs_failure"], qc["n_hashing"])
     else:
         log.info("Done: %d read-pairs processed (%d discarded,)", qc["n_pairs"], qc["n_pairs_failure"])
+    for run, n in sorted(n_forced_p7.items()):
+        log.info("ignore_p7_runs: assigned p7 without i7 matching for %d read-pairs from run %s", n, run)
     log.info(sciRecord._sciRecord__find_closest_match.cache_info())
         
     # Close the file handlers.
@@ -643,6 +730,12 @@ def main(arguments):
         default=False,
         help="(flag) Skip matching the sequenced i7 index and assign the single p7 well configured for the experiment directly. Requires exactly one p7 well across all samples in the experiment.",
     )
+    parser.add_argument(
+        "--ignore_p7_runs",
+        type=str,
+        default="",
+        help="(str) Comma-separated RUN=WELL pairs, e.g. '260916_VH01934_319_AAF5G3YHV=B01'. Reads from these sequencing runs (identified by flowcell in the read name) are assigned WELL without matching the sequenced i7 index.",
+    )
     parser.add_argument("-h", "--help", action="help", default=argparse.SUPPRESS, help="Display help and exit.")
     parser.add_argument("-v", "--version", action="version", version=__version__, help="Display version and exit.")
 
@@ -672,6 +765,7 @@ def main(arguments):
         path_r2=args.r2,
         path_out=args.out,
         ignore_p7=args.ignore_p7,
+        ignore_p7_runs=parse_ignore_p7_runs(args.ignore_p7_runs),
     )
 
 

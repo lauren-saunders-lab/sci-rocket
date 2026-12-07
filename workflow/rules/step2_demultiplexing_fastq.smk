@@ -117,6 +117,7 @@ rule demultiplex_fastq_split:
         path_barcodes=config["path_barcodes"],
         path_out=out("{experiment_name}/demux_reads_scatter/{scatteritem}"),
         ignore_p7_flag="--ignore_p7" if config["settings"].get("ignore_p7", False) else "",
+        ignore_p7_runs=",".join(f"{run}={well}" for run, well in (config["settings"].get("ignore_p7_runs") or {}).items()),
     conda:
         "../envs/sci-rocket.yaml",
     shell:
@@ -129,6 +130,7 @@ rule demultiplex_fastq_split:
         --barcodes {params.path_barcodes} \
         --r1 {input.R1} --r2 {input.R2} \
         --out {params.path_out} \
+        --ignore_p7_runs "{params.ignore_p7_runs}" \
         {params.ignore_p7_flag}
         """
 
