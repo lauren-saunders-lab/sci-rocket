@@ -66,8 +66,10 @@ rule sci_dash:
     resources:
         # Loads the whole combined QC pickle at once (gather builds it
         # incrementally, so this peaks higher): measured 13.4GB on a
-        # 1.3B-read-pair run, OOM-killed at 10GB.
-        mem_mb=1024 * 32,
+        # 1.3B-read-pair run, OOM-killed at 10GB. A 3-run experiment with a
+        # 1.7GB QC pickle exceeded the profile's ~1h default walltime.
+        mem_mb=1024 * 48,
+        runtime=480,
     benchmark:
         out("benchmarks/{experiment_name}/sci_dash.txt")
     params:
