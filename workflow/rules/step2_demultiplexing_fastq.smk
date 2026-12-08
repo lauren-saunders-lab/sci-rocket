@@ -185,8 +185,10 @@ rule gather_demultiplexed_sequencing:
         # Peak scales with the combined QC pickle, dominated by the per-cell-
         # barcode sets of distinct hashing UMIs. A 1.3B-read-pair run was
         # OOM-killed at 10GB (benchmarks undercount: they sample periodically
-        # and miss the load spike).
-        mem_mb=1024 * 24,
+        # and miss the load spike). A 3-run, 3.9B-read-pair experiment was
+        # OOM-killed at 24GB once most reads passed demultiplexing.
+        mem_mb=1024 * 64,
+        runtime=240,
     benchmark:
         out("benchmarks/{experiment_name}/gather_demultiplexed_sequencing.txt")
     params:
