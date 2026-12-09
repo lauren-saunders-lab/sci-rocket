@@ -7,6 +7,7 @@
 #############
 
 import math
+import os
 import pickle
 
 
@@ -83,6 +84,17 @@ def get_star_align_mem_mb(wildcards, input, attempt=1):
     return math.ceil(base_mem_mb * (retry_multiplier ** (attempt - 1)))
 
 
+def get_star_tmp_dir(wildcards):
+    # STAR writes an unsorted copy of the BAM (plus sorting bins) to its temp dir,
+    # which can exceed the final BAM size. settings.star_tmp_dir moves this to
+    # scratch storage (e.g. a cluster workspace) instead of the output folder.
+    name = f"{wildcards.experiment_name}_{wildcards.sample_name}_{wildcards.species}__STARtmp"
+    base = config["settings"].get("star_tmp_dir") or ""
+    if base:
+        return os.path.join(base, name)
+    return out(f"{wildcards.experiment_name}/alignment/{wildcards.sample_name}_{wildcards.species}__STARtmp")
+
+
 rule generate_index_STAR:
     input:
         qc=lambda w: get_species_qc_pickles_for_index(w.species),
@@ -133,9 +145,6 @@ rule starSolo_align:
         log1=out("{experiment_name}/alignment/{sample_name}_{species}_Log.final.out"),
         log2=out("{experiment_name}/alignment/{sample_name}_{species}_Log.out"),
         log3=out("{experiment_name}/alignment/{sample_name}_{species}_Log.progress.out"),
-        dir_tmp=temp(
-            directory(out("{experiment_name}/alignment/{sample_name}_{species}__STARtmp"))
-        ),
         dir_solo=directory(
             out("{experiment_name}/alignment/{sample_name}_{species}_Solo.out")
         ),
@@ -152,12 +161,17 @@ rule starSolo_align:
         path_barcodes=config["path_barcodes"],
         n_expected_cells=lambda w: get_expected_cells(w),
         solo_features=lambda w: get_star_solo_features(),
+        dir_tmp=lambda w: get_star_tmp_dir(w),
     conda:
         "../envs/sci-rocket.yaml",
     shell:
         """
         exec > "{log}" 2>&1
         set -euo pipefail
+        # STAR refuses to start if its temp dir exists (e.g. left over from a failed attempt).
+        rm -rf "{params.dir_tmp}"
+        mkdir -p "$(dirname "{params.dir_tmp}")"
+        trap 'rm -rf "{params.dir_tmp}"' EXIT
         STAR {params.extra} --genomeDir {input.index} --runThreadN {threads} \
         --readFilesIn {input.R2} {input.R1} --readFilesCommand zcat \
         --soloFeatures {params.solo_features} \
@@ -167,8 +181,7 @@ rule starSolo_align:
         --soloCBposition 0_0_0_9 0_10_0_19 0_20_0_29 0_30_0_39 --soloUMIposition 0_40_0_47 \
         --soloCBwhitelist {input.whitelist_p7} {input.whitelist_p5} {input.whitelist_ligation} {input.whitelist_rt} \
         --soloCellFilter CellRanger2.2 {params.n_expected_cells} 0.99 10 \
-        --outTmpDir {output.dir_tmp} \
-        --outTmpKeep all \
+        --outTmpDir {params.dir_tmp} \
         --outSAMtype BAM SortedByCoordinate --outFileNamePrefix {params.sampleName}
 
         # Convert STARSolo barcodes to the barcode naming scheme for all configured features.

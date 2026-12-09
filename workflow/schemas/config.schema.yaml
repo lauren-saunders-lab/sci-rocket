@@ -122,6 +122,13 @@ properties:
           - 131072
         type: integer
         minimum: 1
+      star_tmp_dir:
+        title: "STARsolo Temporary Directory"
+        description: "Optional base directory for STAR's temporary files (--outTmpDir), e.g. a cluster scratch workspace. STAR writes an unsorted copy of each BAM there before sorting. Each job uses its own subfolder, which is removed when the job ends. If empty, temporary files are written next to the alignment output."
+        examples:
+          - "/gpfs/bwfor/work/ws/user-scirocket_tmp"
+        type: string
+        default: ""
       ignore_p7:
         title: "Ignore p7 Index"
         description: "If true, skip matching the sequenced i7 index during demultiplexing and assign the single p7 well configured in the sample sheet directly. Use when the i7 read is unreliable (e.g. low-complexity/high-N) and only one p7 well is used across the whole experiment. Requires exactly one p7 well configured per experiment; the workflow errors otherwise. Default: false."

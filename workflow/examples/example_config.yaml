@@ -64,6 +64,9 @@ settings:
   # If unset, memory is estimated from read counts (~20 bytes/read, minimum 60GB).
   # On retry attempts, requested memory increases by 50% each time (run snakemake with --retries > 0).
   star_align_mem_mb: 131072
+  # Optional base directory for STAR's temporary files (e.g. a scratch workspace with more space than
+  # the output folder). Each job uses its own subfolder, removed when the job ends. Empty = next to the alignment output.
+  star_tmp_dir: ""
   # Path to bases2fastq executable (if not provided sci-rocket will download it).
   bases2fastq_exe: ""
 
