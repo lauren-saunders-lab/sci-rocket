@@ -58,23 +58,57 @@ def build_feature_preference(
     return candidate_features
 
 
-def resolve_solo_feature_paths(
-    path_star,
-    sample: str,
-    preferred_features=None,
-    require_filtered_matrix: bool = False,
-):
+def find_solo_dir(path_star, sample: str, species: str | None = None) -> Path:
     """
-    Resolve STARSolo feature-specific paths for one sample with feature fallback.
+    Find the STARSolo output directory ({sample}_{species}_Solo.out) of one sample.
+
+    A plain "{sample}_*_Solo.out" glob also matches samples that share the prefix
+    (e.g. "S1" matches "S1_SP1_medaka_Solo.out"). With a known species the name is
+    matched exactly; otherwise the shortest {species} part wins, which is always the
+    sample's own directory because a longer sample name adds text to that part.
     """
 
-    solo_dirs = sorted(Path(path_star).glob(f"{sample}_*_Solo.out"))
+    path_star = Path(path_star)
+    if species:
+        solo_dir = path_star / f"{sample}_{species}_Solo.out"
+        if not solo_dir.is_dir():
+            raise FileNotFoundError(
+                f"No STARSolo output directory {solo_dir.name} for sample '{sample}' in {path_star}"
+            )
+        return solo_dir
+
+    prefix, suffix = f"{sample}_", "_Solo.out"
+    solo_dirs = [d for d in path_star.glob(f"{prefix}*{suffix}") if d.is_dir()]
     if not solo_dirs:
         raise FileNotFoundError(
             f"No STARSolo output directory found for sample '{sample}' in {path_star}"
         )
 
-    solo_dir = solo_dirs[0]
+    def species_part(d):
+        return d.name[len(prefix):-len(suffix)]
+
+    shortest = min(len(species_part(d)) for d in solo_dirs)
+    best = sorted(d for d in solo_dirs if len(species_part(d)) == shortest)
+    if len(best) > 1:
+        raise ValueError(
+            f"Ambiguous STARSolo output directories for sample '{sample}' in {path_star}: "
+            f"{[d.name for d in best]}"
+        )
+    return best[0]
+
+
+def resolve_solo_feature_paths(
+    path_star,
+    sample: str,
+    preferred_features=None,
+    require_filtered_matrix: bool = False,
+    species: str | None = None,
+):
+    """
+    Resolve STARSolo feature-specific paths for one sample with feature fallback.
+    """
+
+    solo_dir = find_solo_dir(path_star, sample, species=species)
     discovered_features = sorted(
         summary.parent.name for summary in solo_dir.glob("*/Summary.csv")
     )

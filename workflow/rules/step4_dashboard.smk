@@ -46,6 +46,7 @@ rule scanpy_preliminary_umap:
         python3 {workflow.basedir}/scripts/demultiplexing/scanpy_preliminary_umap.py \
         --path_star {params.path_star} \
         --sample {wildcards.sample_name} \
+        --species {wildcards.species} \
         --path_out {output} \
         --random_seed {params.random_seed} \
         --solo_features {params.solo_features:q}

@@ -78,12 +78,13 @@ def _preprocess_for_umap(adata, random_seed):
     return adata
 
 
-def generate_preliminary_umap(path_star, sample, solo_features=None, random_seed=0):
+def generate_preliminary_umap(path_star, sample, solo_features=None, random_seed=0, species=None):
     solo_paths = resolve_solo_feature_paths(
         path_star,
         sample,
         preferred_features=solo_features,
         require_filtered_matrix=True,
+        species=species,
     )
 
     sc.settings.verbosity = 0
@@ -132,6 +133,7 @@ def main(arguments):
     )
     parser.add_argument("--path_star", required=True, type=str, help="(str) Path to the STAR alignment folder.")
     parser.add_argument("--sample", required=True, type=str, help="(str) Sample name.")
+    parser.add_argument("--species", default=None, type=str, help="(str) Species name, used to locate {sample}_{species}_Solo.out exactly.")
     parser.add_argument("--path_out", required=True, type=str, help="(str) Path to store compact UMAP JSON.")
     parser.add_argument(
         "--solo_features",
@@ -155,6 +157,7 @@ def main(arguments):
         sample=args.sample,
         solo_features=args.solo_features,
         random_seed=args.random_seed,
+        species=args.species,
     )
 
     os.makedirs(os.path.dirname(args.path_out), exist_ok=True)

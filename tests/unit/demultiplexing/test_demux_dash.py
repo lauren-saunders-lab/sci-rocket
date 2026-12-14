@@ -275,3 +275,31 @@ def test_build_umap_payload_collects_sample_payloads(tmp_path):
     ]
     assert set(payload["samples"]) == {"sample_a", "sample_b"}
     assert payload["samples"]["sample_a"]["feature"] == "Gene"
+
+
+def _make_solo(path_star, name, n_reads):
+    feature_dir = path_star / name / "GeneFull_Ex50pAS"
+    (feature_dir / "filtered").mkdir(parents=True)
+    (feature_dir / "Summary.csv").write_text(f"Number of Reads,{n_reads}\n")
+    (feature_dir / "CellReads.stats").write_text("CB\tcbMatch\tgenomeU\tgenomeM\texonic\tintronic\texonicAS\tintronicAS\tmito\nA\t1\t0\t0\t0\t0\t0\t0\t0\n")
+    (feature_dir / "filtered" / "barcodes.tsv").write_text("A\n")
+    return feature_dir
+
+
+def test_resolve_solo_feature_paths_ignores_samples_sharing_prefix(tmp_path):
+    # "S1_SP1_medaka" sorts before "S1_medaka"; S1 must still resolve to its own output.
+    path_star = tmp_path / "alignment"
+    own = _make_solo(path_star, "S1_medaka_Solo.out", 100)
+    other = _make_solo(path_star, "S1_SP1_medaka_Solo.out", 5)
+
+    assert resolve_solo_feature_paths(path_star, "S1")["summary"] == own / "Summary.csv"
+    assert resolve_solo_feature_paths(path_star, "S1", species="medaka")["summary"] == own / "Summary.csv"
+    assert resolve_solo_feature_paths(path_star, "S1_SP1")["summary"] == other / "Summary.csv"
+    assert resolve_solo_feature_paths(path_star, "S1_SP1", species="medaka")["summary"] == other / "Summary.csv"
+
+
+def test_resolve_solo_feature_paths_species_must_exist(tmp_path):
+    path_star = tmp_path / "alignment"
+    _make_solo(path_star, "S1_medaka_Solo.out", 100)
+    with pytest.raises(FileNotFoundError):
+        resolve_solo_feature_paths(path_star, "S1", species="zebrafish")
